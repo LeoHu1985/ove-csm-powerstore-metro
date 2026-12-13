@@ -1,0 +1,21 @@
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-master-multipath
+  labels:
+    machineconfiguration.openshift.io/role: master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+        - path: /etc/multipath.conf
+          mode: 420
+          overwrite: true
+          contents:
+            source: data:text/plain;charset=utf-8;base64,ZGVmYXVsdHMgewogIHVzZXJfZnJpZW5kbHlfbmFtZXMgbm8KICBmaW5kX211bHRpcGF0aHMgbm8KICBwb2xsaW5nX2ludGVydmFsIDUKICBjaGVja2VyX3RpbWVvdXQgMTUKfQoKYmxhY2tsaXN0IHsKICBkZXZpY2UgewogICAgdmVuZG9yICIuKiIKICAgIHByb2R1Y3QgIi4qIgogIH0KfQoKYmxhY2tsaXN0X2V4Y2VwdGlvbnMgewogIGRldmljZSB7CiAgICB2ZW5kb3IgIkRlbGxFTUMiCiAgICBwcm9kdWN0ICJQb3dlclN0b3JlIgogIH0KfQoKZGV2aWNlcyB7CiAgZGV2aWNlIHsKICAgIHZlbmRvciAiRGVsbEVNQyIKICAgIHByb2R1Y3QgIlBvd2VyU3RvcmUiCiAgICBkZXRlY3RfcHJpbyAieWVzIgogICAgcGF0aF9zZWxlY3RvciAicXVldWUtbGVuZ3RoIDAiCiAgICBwYXRoX2dyb3VwaW5nX3BvbGljeSAiZ3JvdXBfYnlfcHJpbyIKICAgIHBhdGhfY2hlY2tlciB0dXIKICAgIGZhaWxiYWNrIGltbWVkaWF0ZQogICAgZmFzdF9pb19mYWlsX3RtbyA1CiAgICBub19wYXRoX3JldHJ5IDMKICAgIHJyX21pbl9pb19ycSAxCiAgICBtYXhfc2VjdG9yc19rYiAxMDI0CiAgICBkZXZfbG9zc190bW8gMTAKICB9Cn0K
+    systemd:
+      units:
+        - name: multipathd.service
+          enabled: true

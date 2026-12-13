@@ -1,0 +1,339 @@
+# CSM PowerStore: Upgrade CSM 1.15 -> 1.18 (Operator 1.10 -> 1.14), then Add Metro - GUI Runbook
+
+Tools: OpenShift web console (OCP 4.20) and PowerStore Manager. No CLI required.
+Applies to CSM installed with the certified operator **Dell Container Storage Modules** from OperatorHub
+(all-namespaces mode, project `openshift-operators`), CR `powerstore` in project `powerstore`.
+
+Starting point: **no metro configuration at all** - no metro StorageClass, no metro settings in the driver
+secret. Metro is added in Part 2, after the upgrade, because CSM 1.15 cannot mount metro volumes
+(driver defect) and the `hostConnectivity` secret format needs driver v2.16 or later.
+
+| | Start | After Part 1 | After Part 2 |
+|---|---|---|---|
+| Operator | 1.10.x | 1.14.0 | 1.14.0 |
+| CSM / driver | 1.15 / v2.15.x | 1.18.0 / v2.18.0 | 1.18.0 / v2.18.0 |
+| Metro | none | none | uniform metro (Co-located Both), `powerstore-metro` StorageClass |
+
+CLI equivalents: `csm-upgrade-1.15-to-1.18-nonmetro-runbook.md` (Part 1) and `metro-uniform-runbook.md` (Part 2).
+
+Console navigation used below (on newer consoles the **Operators** menu is named **Ecosystem**):
+
+- **Dell CSM page** = *Operators > Installed Operators*, project **openshift-operators**, click
+  **Dell Container Storage Modules**.
+- **CSM instance** = Dell CSM page > **Container Storage Module** tab > **powerstore**.
+
+---
+
+# Part 1 - Upgrade
+
+Order (fixed - each operator only manages three CSM releases):
+
+```
+Operator 1.11.3 -> CSM 1.16.3 -> Operator 1.12.2 -> 1.13.3 -> CSM 1.18.0 -> Operator 1.14.0
+```
+
+Impact: driver pods restart at every step. Running pods and VMs keep their volumes, but avoid VM
+start/stop/migrate and new PVCs during the upgrade. FC only: on CSM 1.15 a node can briefly stop publishing
+topology when its driver pod restarts (new PVCs fail with `no available topology found`); this clears once
+CSM 1.16 is applied in step 3.
+
+## Procedure A - Approve one operator upgrade
+
+Used in steps 2, 4 and 6. Replace *TARGET* with the version named in the step.
+
+1. Dell CSM page > **Subscription** tab. *Upgrade status* shows **1 requires approval**.
+   - If it shows **Up to date** or a resolution error instead: **Actions > Edit annotations** >
+     **Add more** > key `csm-upgrade/resync`, value = current time (any new value) > **Save**.
+     Refresh after about 10 seconds; the pending upgrade appears. (Needed before every hop in testing.)
+2. Click **1 requires approval** > **Preview InstallPlan**.
+3. Confirm the InstallPlan lists `dell-csm-operator-certified.v`*TARGET*. If it shows a later version,
+   **stop** - do not approve.
+4. Click **Approve**.
+5. *Operators > Installed Operators*: wait until the operator shows *TARGET* with status **Succeeded**
+   (about 1 minute).
+6. **CSM instance**: status may show **Pending** or **Failed** for up to a minute while the driver pods
+   restart, then **Succeeded**. *Workloads > Pods* (project `powerstore`): all Running.
+
+## Procedure B - Mount test
+
+Used in steps 3, 7 and M6. Replace *SC* with the StorageClass to test.
+
+1. *Home > Projects > Create Project* `csm-upgrade-test` (once).
+2. *Storage > PersistentVolumeClaims* (project `csm-upgrade-test`) > **Create PersistentVolumeClaim** >
+   StorageClass = *SC*, size 1 GiB > **Create**.
+3. Use the volume: attach it to a test VM (*Virtualization > VirtualMachines > VM > Configuration > Storage >
+   Add disk > Use existing PVC*), or create a pod from *Workloads > Pods > Create Pod* with the PVC mounted.
+4. Pass = PVC **Bound**, pod/VM **Running**, data can be written.
+   Fail = pod stuck in **ContainerCreating** - check the pod's **Events** tab.
+5. Delete the test pod/VM and PVC (or delete the project when finished).
+
+## 1. Prepare
+
+1. **Set Manual approval.** Dell CSM page > **Subscription** tab > click the **Update approval** value >
+   **Manual** > **Save**.
+   (With Automatic, OLM keeps upgrading the operator; operator 1.13+ cannot manage CSM 1.15.)
+2. **Back up the CSM CR.** **CSM instance** > **YAML** tab > **Download**.
+3. **Back up the secret.** *Workloads > Secrets*, project `powerstore` > `powerstore-config` > **YAML** >
+   **Download**.
+4. **Health check.** CSM instance status **Succeeded**; *Workloads > Pods* (project `powerstore`) all Running.
+
+## 2. Operator 1.10 -> 1.11.3
+
+Run **Procedure A** with *TARGET* = **1.11.3**.
+
+## 3. CSM 1.15 -> 1.16.3
+
+1. **CSM instance** > **YAML** tab.
+2. Make these edits:
+   - Under `spec:` add the line `version: v1.16.3` (same indentation as `driver:`).
+   - Under `spec.driver:` delete the line `configVersion: v2.15.x`.
+   - Under each entry in `spec.modules:` delete its `configVersion:` line.
+   - **Delete every `image:` line** - `driver.common.image`, each `sideCars` entry's `image`, and each
+     module component's `image` (a 1.15 CR typically has about 15). If any remain, the operator keeps
+     running the old v2.15 images.
+   - Keep everything else (envs, nodeSelector, tolerations, replicas, `enabled` flags, args).
+
+   Example fragment, **before** (lines marked `# DELETE` are removed):
+
+   ```yaml
+   spec:
+     driver:
+       configVersion: v2.15.1                                  # DELETE
+       common:
+         image: registry.../dell-csm-powerstore@sha256:...     # DELETE
+         imagePullPolicy: IfNotPresent
+       sideCars:
+       - name: provisioner
+         image: registry.k8s.io/sig-storage/csi-provisioner@sha256:...   # DELETE
+         args: ["--volume-name-prefix=csivol"]
+     modules:
+     - name: resiliency
+       configVersion: v1.14.0                                  # DELETE
+       enabled: true
+       components:
+       - name: podmon-controller
+         image: registry.../dell-csm-podmon@sha256:...         # DELETE
+         args: [...]
+   ```
+
+   **After:**
+
+   ```yaml
+   spec:
+     version: v1.16.3
+     driver:
+       common:
+         imagePullPolicy: IfNotPresent
+       sideCars:
+       - name: provisioner
+         args: ["--volume-name-prefix=csivol"]
+     modules:
+     - name: resiliency
+       enabled: true
+       components:
+       - name: podmon-controller
+         args: [...]
+   ```
+
+3. **Save**. If the editor reports an error, fix the indentation and save again.
+4. Wait: CSM instance status **Succeeded**; *Workloads > Pods* all Running.
+5. Verify the version: *Workloads > Pods* > a `powerstore-node-...` pod > **Details** > container
+   **driver** image shows `csi-powerstore:v2.16.x` (or a new digest compared to before).
+6. Verify topology: *Home > Search* > Resources = **CSINode** > open each node > **YAML** > under
+   `drivers` > `csi-powerstore.dellemc.com` > `topologyKeys` lists the array key, e.g.
+   `csi-powerstore.dellemc.com/192.168.30.40-fc`. Allow about 1 minute after the pods start. If a node has
+   no keys: *Workloads > Pods* > that node's `powerstore-node-...` pod > **Actions > Delete Pod**.
+7. **Gate:** run **Procedure B** with your existing PowerStore StorageClass. Do not continue until it passes.
+
+## 4. Operator 1.11.3 -> 1.12.2 -> 1.13.3
+
+1. **Procedure A** with *TARGET* = **1.12.2**.
+2. **Procedure A** with *TARGET* = **1.13.3**. (Controller pods show 7/7 containers from 1.13.)
+
+## 5. CSM 1.16.3 -> 1.18.0
+
+1. **CSM instance** > **YAML** tab > change `version: v1.16.3` to `version: v1.18.0` > **Save**.
+2. Wait: status **Succeeded**, all pods Running.
+3. Verify images (*Workloads > Pods* > pod **Details**): driver `csi-powerstore:v2.18.0`; podmon
+   `podmon:v1.17.0` if resiliency is enabled.
+
+## 6. Operator 1.13.3 -> 1.14.0
+
+1. **Procedure A** with *TARGET* = **1.14.0**.
+2. Leave **Update approval = Manual** (recommended), or set it back to **Automatic** on the **Subscription**
+   tab.
+
+## 7. Verify the upgrade
+
+1. *Operators > Installed Operators*: Dell Container Storage Modules **1.14.0 Succeeded**; Subscription tab
+   shows no pending approval.
+2. **CSM instance**: status **Succeeded**; **YAML** shows `version: v1.18.0`.
+3. *Workloads > Pods* (project `powerstore`): all Running, restarts 0.
+4. **Procedure B** on every PowerStore StorageClass in use.
+5. OpenShift Virtualization (if used): start a PowerStore VM > **Actions > Migrate** (completes) >
+   **Snapshots** tab > **Take snapshot**, then delete it.
+6. Resiliency (if enabled): *Workloads > Pods* > a `powerstore-controller-...` pod > **Logs** > container
+   **podmon** > search `labelSelector` - one controller shows `podmon.dellemc.com/driver:csi-powerstore`.
+
+---
+
+# Part 2 - Add Uniform Metro (Co-located Both)
+
+Uniform metro: every node is connected to **both** arrays and each volume is mirrored synchronously between
+them; the host sees one device with optimized paths to both arrays. Example values below are from this lab
+(.40 = `PSdc9f71d6d57f`, .45 = `PSaed80fa320a2`, remote system name `JW4SK63-6T2CTZ3`); replace with your own.
+
+## M0. Prerequisites (check before starting)
+
+| Item | Where to check / configure |
+|---|---|
+| Both arrays PowerStoreOS 3.0+ (witness: 3.6+) | PowerStore Manager > **Settings > Software Upgrades** |
+| Each array has the other added as a **remote system** with metro capability | PowerStore Manager > **Protection > Remote Systems** (add with **Add**, per Dell metro setup guide). On the array that will be the StorageClass `arrayID` (preferred side), note the **name** of the other array in this list - it is the StorageClass `remoteSystem` value (lab: on .40 the remote system .45 is named `JW4SK63-6T2CTZ3`, capabilities include *Block Metro Active Active*) |
+| Every node zoned (FC) to **both** arrays | After step M2, each `csi-node-...` host on **both** arrays shows initiators with active sessions (*Compute > Hosts & Host Groups > host > Initiators*) |
+| Multipath enabled on all nodes | *Compute > Nodes > node > Terminal* tab: `chroot /host`, `systemctl is-active multipathd` = `active`. If not: *Compute > MachineConfigs > Create MachineConfig* with `99-master-multipath.yaml` (rolling reboot of all nodes - wait until *Compute > MachineConfigPools* shows **Updated**) |
+| Both arrays in the driver secret | *Workloads > Secrets > powerstore-config* > **YAML** / **Reveal values** - the `config` lists both endpoints. If only one is listed, the second is added in M2 |
+| Witness (recommended) | PowerStore Manager > **Protection > Metro Witness**. Install and register a witness on both arrays before or after Part 2 |
+
+## M1. Label the nodes
+
+For uniform metro (Co-located Both) all nodes get the same zone label.
+
+1. *Compute > Nodes* > select a node > **Actions > Edit labels**.
+2. Add `topology.kubernetes.io/zone=zone-ab` > **Save**.
+3. Repeat for every worker node that uses PowerStore.
+
+## M2. Add metro settings to the driver secret
+
+1. *Workloads > Secrets*, project `powerstore` > `powerstore-config` > **Actions > Edit Secret**.
+2. Replace the `config` value with a configuration that lists **both** arrays, each with
+   `hostConnectivity.metro.colocatedBoth` matching the label from M1. Keep the existing endpoint, user,
+   password, `globalID` and protocol values; add the second array if it is not there:
+
+   ```yaml
+   arrays:
+     - endpoint: "https://192.168.30.40/api/rest"
+       globalID: "PSdc9f71d6d57f"
+       username: "admin"
+       password: "<password>"
+       skipCertificateValidation: true
+       isDefault: true
+       blockProtocol: "FC"
+       hostConnectivity:
+         metro:
+           colocatedBoth:
+             nodeSelectorTerms:
+               - matchExpressions:
+                   - key: "topology.kubernetes.io/zone"
+                     operator: "In"
+                     values: ["zone-ab"]
+     - endpoint: "https://192.168.30.45/api/rest"
+       globalID: "PSaed80fa320a2"
+       username: "admin"
+       password: "<password>"
+       skipCertificateValidation: true
+       blockProtocol: "FC"
+       hostConnectivity:
+         metro:
+           colocatedBoth:
+             nodeSelectorTerms:
+               - matchExpressions:
+                   - key: "topology.kubernetes.io/zone"
+                     operator: "In"
+                     values: ["zone-ab"]
+   ```
+
+   (YAML or the equivalent JSON both work. `globalID` must equal each array's global ID, shown in
+   PowerStore Manager under **Settings > Properties** / cluster name details.)
+3. **Save**.
+4. *Workloads > DaemonSets*, project `powerstore` > `powerstore-node` > **Actions > Restart rollout**.
+   Wait until all node pods are Running. This registers the nodes on any newly added array, with
+   Co-located Both connectivity.
+5. Check: *Home > Search > CSINode* > each node > **YAML** > `topologyKeys` lists **both** arrays
+   (`...192.168.30.40-fc` and `...192.168.30.45-fc`) and `topology.kubernetes.io/zone`.
+
+## M3. Set existing hosts to Co-located Both
+
+The driver only applies `hostConnectivity` to hosts it **creates**. Hosts that already existed (registered
+as local during the CSM 1.15 era) keep their old setting and must be changed on the arrays.
+
+On **both** arrays, PowerStore Manager > **Compute > Hosts & Host Groups**:
+
+1. Check each `csi-node-...` host's **Host Connectivity** column. Leave non-CSI hosts (e.g. a jump host) alone.
+2. For every `csi-node-...` host that is not **Metro Connectivity - Co-located Both**: select it >
+   **Modify** > Host Connectivity = **Metro Connectivity - Co-located Both** > **Apply**.
+   Work one node at a time, starting with the node that has the fewest attached volumes.
+3. If the array refuses the change (host has volumes mapped):
+   *Compute > Nodes* > node > **Actions > Mark as unschedulable**, then drain it (move or stop its VMs/pods),
+   delete that node's host entry on **both** arrays, delete that node's `powerstore-node-...` pod
+   (*Workloads > Pods > Actions > Delete Pod*) - the driver re-registers it as Co-located Both - then
+   **Actions > Mark as schedulable**.
+
+Result: every `csi-node-...` host on both arrays shows **Metro Connectivity - Co-located Both**.
+
+## M4. Create the metro StorageClass
+
+1. *Storage > StorageClasses* > **Create StorageClass** > **Edit YAML**.
+2. Paste (set `arrayID` = the preferred array's `globalID`, `remoteSystem` = the remote system name from M0):
+
+   ```yaml
+   apiVersion: storage.k8s.io/v1
+   kind: StorageClass
+   metadata:
+     name: powerstore-metro
+   provisioner: csi-powerstore.dellemc.com
+   reclaimPolicy: Delete
+   volumeBindingMode: Immediate
+   allowVolumeExpansion: true
+   parameters:
+     arrayID: "PSdc9f71d6d57f"
+     replication.storage.dell.com/isReplicationEnabled: "true"
+     replication.storage.dell.com/mode: "METRO"
+     replication.storage.dell.com/remoteSystem: "JW4SK63-6T2CTZ3"
+     csi.storage.k8s.io/fstype: "ext4"
+   ```
+
+3. **Create**.
+4. Optional: to make it the default, open the StorageClass > **Actions > Edit annotations** > add
+   `storageclass.kubernetes.io/is-default-class` = `true` (and set the old default's annotation to `false`).
+
+## M5. OpenShift Virtualization (if used)
+
+1. *Home > Search* > Resources = **StorageProfile** > `powerstore-metro` > **YAML**. `status.claimPropertySets`
+   should list `ReadWriteMany` + `Block` first (CDI fills this in automatically for the PowerStore
+   provisioner). RWX Block is required for VM live migration.
+2. Optional: to create new VMs and boot sources on metro by default, set the virtualization default class:
+   StorageClass `powerstore-metro` > **Actions > Edit annotations** > add
+   `storageclass.kubevirt.io/is-default-virt-class` = `true`.
+
+## M6. Verify metro
+
+1. **Procedure B** with *SC* = `powerstore-metro`. PVC **Bound**, pod/VM **Running**.
+2. PowerStore Manager > **Protection > Replication**: a new metro session for the test volume, state
+   **OK** (it may show *Switching to Metro Sync* for a short time after creation). With a witness registered,
+   **Protection > Metro Witness** shows it **OK** and the session shows the witness engaged.
+3. Paths on the node running the test pod/VM: *Compute > Nodes* > node > **Terminal** > `chroot /host` >
+   `multipath -ll`. The metro device shows two path groups, `prio=50 status=active` with paths to **both**
+   arrays and `prio=10 status=enabled`; no `failed`/`faulty` paths. (In this lab: 8 paths, 4 per array.)
+4. VM test: create or clone a VM onto `powerstore-metro`, start it, **Actions > Migrate**, take and delete a
+   snapshot.
+5. Delete the test resources. The test volume and its metro session disappear from both arrays.
+
+## Rollback (Part 2)
+
+| Step | Rollback |
+|---|---|
+| M4/M5 | Delete PVCs on `powerstore-metro`, then delete the StorageClass (and remove any default annotations) |
+| M3 | On both arrays set the `csi-node-...` hosts back to **Local Connectivity** (no metro volumes may be mapped) |
+| M2 | Edit Secret back to the backup from step 1.3, then **Restart rollout** of `powerstore-node` |
+| M1 | *Compute > Nodes > Edit labels* - remove `topology.kubernetes.io/zone` |
+
+Part 1 cannot be rolled back in the console (no in-place operator downgrade); see the Rollback section of
+the CLI runbooks.
+
+## Reference - real run on this cluster (2026-12-11)
+
+- Every operator hop needed the `csm-upgrade/resync` annotation before the next InstallPlan appeared.
+- CSM 1.16.3 -> 1.18.0 worked in one edit. CSM 1.15 could not mount metro volumes; 1.16+ could.
+- After switching the secret to `hostConnectivity`, existing hosts kept their connectivity; one host
+  (hebe3222 on .45) had to be changed to **Co-located Both** in PowerStore Manager.
+- Final state: 57/57 metro sessions OK with witness engaged; metro test volume had 8 paths (4 per array).

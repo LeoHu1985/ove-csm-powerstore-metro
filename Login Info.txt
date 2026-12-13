@@ -1,0 +1,6 @@
+PowerStore 9H8FC64 - admin/Password123!    https://192.168.30.40
+PowerStore Jw4SK63 - admin/Password123!    https://192.168.30.45
+OCP Cluster Console - kubeadmin/wfINc-ym88F-N4nkW-cwqaI https://console-openshift-console.apps.s-ps-ocp.hol.loca
+RHEL Server iDRAC (HEBE3224) - root/Un1versal
+RHEL PuTTY for SSH - sruser/Un1versal 192.168.30.24 
+

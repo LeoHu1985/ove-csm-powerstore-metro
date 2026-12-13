@@ -1,0 +1,55 @@
+{
+  "arrays": [
+    {
+      "endpoint": "https://192.168.30.40/api/rest",
+      "username": "admin",
+      "password": "Password123!",
+      "globalId": "PSdc9f71d6d57f",
+      "blockProtocol": "FC",
+      "skipCertificateValidation": true,
+      "isDefault": true,
+      "hostConnectivity": {
+        "metro": {
+          "colocatedBoth": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "topology.kubernetes.io/zone",
+                    "operator": "In",
+                    "values": ["zone-ab"]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "endpoint": "https://192.168.30.45/api/rest",
+      "username": "admin",
+      "password": "Password123!",
+      "globalId": "PSaed80fa320a2",
+      "blockProtocol": "FC",
+      "skipCertificateValidation": true,
+      "hostConnectivity": {
+        "metro": {
+          "colocatedBoth": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "topology.kubernetes.io/zone",
+                    "operator": "In",
+                    "values": ["zone-ab"]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
