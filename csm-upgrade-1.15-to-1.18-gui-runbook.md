@@ -309,6 +309,13 @@ For uniform metro (Co-located Both) all nodes get the same zone label.
 5. Check: *Home > Search > CSINode* > each node > **YAML** > `topologyKeys` lists **both** arrays
    (`...192.168.30.40-fc` and `...192.168.30.45-fc`) and `topology.kubernetes.io/zone`.
 
+   **If a node lists only one array:** the driver publishes topology only once, at pod start, and checks
+   for active FC sessions right after it creates a new host on an array. A just-created host often has no
+   sessions yet, so that array is left out (driver log: `there is no active FC sessions`). Confirm in
+   PowerStore Manager (*Compute > Hosts & Host Groups* > that host > **Initiators**) that the host now has
+   active sessions, then delete only that node's `powerstore-node-...` pod once more (Procedure C, step 2).
+   The node then lists both arrays. (Seen on hebe3222 on 2026-12-13; fixed by one pod restart.)
+
 ## M3. Set existing hosts to Co-located Both
 
 The driver only applies `hostConnectivity` to hosts it **creates**. Hosts that already existed (registered
