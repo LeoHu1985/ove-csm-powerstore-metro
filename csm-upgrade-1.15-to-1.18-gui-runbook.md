@@ -67,6 +67,25 @@ Used in steps 3, 7 and M6. Replace *SC* with the StorageClass to test.
    Fail = pod stuck in **ContainerCreating** - check the pod's **Events** tab.
 5. Delete the test pod/VM and PVC (or delete the project when finished).
 
+## Procedure C - Restart the driver node pods
+
+Used in M2 and the Part 2 rollback. The console offers **Restart rollout** only for Deployments, not for
+DaemonSets, so restart the `powerstore-node` pods by deleting them; the DaemonSet recreates each one within
+seconds.
+
+1. *Workloads > Pods*, project `powerstore`. In the filter box choose **Label** and enter
+   `app=powerstore-node` (or filter by **Name** `powerstore-node`). There is one pod per node (3 here).
+   Do **not** delete the `powerstore-controller-...` pods.
+2. For the first pod: kebab menu (**⋮**) > **Delete Pod** > **Delete**.
+3. Wait until its replacement (new name, age a few seconds) shows **3/3 Running**.
+4. Repeat steps 2-3 for the remaining node pods, one at a time.
+5. Check: *Workloads > DaemonSets* > `powerstore-node` shows 3 of 3 pods; all node pods have a recent age
+   and restarts 0.
+
+Running VMs and pods keep their mounted volumes while a node pod restarts; only new attach/detach on that
+node waits about 30 seconds. Do not edit the DaemonSet YAML to force a restart - it is managed by the CSM
+operator and changes are reverted.
+
 ## 1. Prepare
 
 1. **Set Manual approval.** Dell CSM page > **Subscription** tab > click the **Update approval** value >
@@ -83,15 +102,50 @@ Run **Procedure A** with *TARGET* = **1.11.3**.
 
 ## 3. CSM 1.15 -> 1.16.3
 
-1. **CSM instance** > **YAML** tab.
-2. Make these edits:
-   - Under `spec:` add the line `version: v1.16.3` (same indentation as `driver:`).
-   - Under `spec.driver:` delete the line `configVersion: v2.15.x`.
-   - Under each entry in `spec.modules:` delete its `configVersion:` line.
-   - **Delete every `image:` line** - `driver.common.image`, each `sideCars` entry's `image`, and each
-     module component's `image` (a 1.15 CR typically has about 15). If any remain, the operator keeps
-     running the old v2.15 images.
-   - Keep everything else (envs, nodeSelector, tolerations, replicas, `enabled` flags, args).
+1. **CSM instance** > **YAML** tab. Optional: **Download** first and prepare the edited version in a text
+   editor, then paste it back (select all, paste, **Save**).
+
+   Finding things in the YAML: there is no literal text `spec.driver` - it means the `driver:` key under
+   `spec:`. Use **Ctrl+F** for `spec:`. In the console YAML (and its download), `spec:` comes after a long
+   `metadata` block including `managedFields` (in the tested download: `spec:` at line 93, `driver:` at
+   line 94, `modules:` at line 169, `status:` at line 284 of 294). Entries like `'f:driver':` inside
+   `managedFields`, and the JSON strings in `metadata.annotations`, are not the real settings - never edit
+   them. Only edit between `spec:` and `status:`.
+
+2. Make these edits inside `spec:` (validated on this cluster, 2026-12-13):
+
+   | # | Where | Change | Count in tested CR |
+   |---|---|---|---|
+   | a | directly under `spec:` | **add** `  version: v1.16.3` (same indent as `driver:`) | 1 |
+   | b | `spec.driver` | **delete** `configVersion: v2.15.1` (it may appear after `sideCars:`, not at the top) | 1 |
+   | c | `spec.driver.common` | **delete** `image: ...dell-csm-powerstore@sha256:...` | 1 |
+   | d | `spec.driver.sideCars` | **delete** the `image:` of every sidecar (provisioner, attacher, registrar, resizer, snapshotter, csi-metadata-retriever, external-health-monitor) | 7 |
+   | e | `spec.modules` (all four: authorization, resiliency, replication, observability - also the disabled ones) | **delete** each module's `configVersion:` | 4 |
+   | f | `spec.modules[].components` | **delete** every component `image:` (karavi-authorization-proxy, podmon-controller, podmon-node, dell-csi-replicator, dell-replication-controller-manager, otel-collector, metrics-powerstore) | 7 |
+   | g | `spec.modules` > observability > `otel-collector` > `envs` | **delete** the env entry `NGINX_PROXY_IMAGE` (both its `- name:` and `value:` lines). Any env whose name ends in `_IMAGE` is rejected once `spec.version` is set: *env NGINX_PROXY_IMAGE is forbidden when spec.version is set* | 1 |
+   | h | everything else | **keep** unchanged: envs, nodeSelector, tolerations, replicas, `enabled` flags, args, `csiDriverSpec`, `authSecret` | - |
+
+   Total: 15 `image:` lines, 5 `configVersion:` lines and 1 `_IMAGE` env removed; 1 `version:` line added.
+   If any `image:` remains, the operator keeps running the old v2.15 image for that component.
+
+   **List items that start with `- image:`** (most sidecars, e.g. `- image: ...csi-attacher...` followed by
+   `name: attacher`): delete the `- image:` line and put the dash on the next line, so it becomes
+   `- name: attacher`. Otherwise the list is broken.
+
+   Before:
+
+   ```yaml
+       sideCars:
+         - image: 'registry.k8s.io/sig-storage/csi-attacher@sha256:...'
+           name: attacher
+   ```
+
+   After:
+
+   ```yaml
+       sideCars:
+         - name: attacher
+   ```
 
    Example fragment, **before** (lines marked `# DELETE` are removed):
 
@@ -135,7 +189,12 @@ Run **Procedure A** with *TARGET* = **1.11.3**.
          args: [...]
    ```
 
-3. **Save**. If the editor reports an error, fix the indentation and save again.
+3. **Save**. Possible messages:
+   - *env NGINX_PROXY_IMAGE is forbidden when spec.version is set* - edit **g** was missed.
+   - *the object has been modified* (conflict) - the CR changed since the YAML was loaded or downloaded:
+     click **Reload**, then paste/edit again. When pasting a prepared file, deleting its
+     `resourceVersion:` line avoids this.
+   - YAML parse error - fix the indentation (usually a `- image:` list item, see above) and save again.
 4. Wait: CSM instance status **Succeeded**; *Workloads > Pods* all Running.
 5. Verify the version: *Workloads > Pods* > a `powerstore-node-...` pod > **Details** > container
    **driver** image shows `csi-powerstore:v2.16.x` (or a new digest compared to before).
@@ -214,7 +273,7 @@ For uniform metro (Co-located Both) all nodes get the same zone label.
      - endpoint: "https://192.168.30.40/api/rest"
        globalID: "PSdc9f71d6d57f"
        username: "admin"
-       password: "<password>"
+       password: "Password123!"
        skipCertificateValidation: true
        isDefault: true
        blockProtocol: "FC"
@@ -229,7 +288,7 @@ For uniform metro (Co-located Both) all nodes get the same zone label.
      - endpoint: "https://192.168.30.45/api/rest"
        globalID: "PSaed80fa320a2"
        username: "admin"
-       password: "<password>"
+       password: "Password123!"
        skipCertificateValidation: true
        blockProtocol: "FC"
        hostConnectivity:
@@ -245,9 +304,8 @@ For uniform metro (Co-located Both) all nodes get the same zone label.
    (YAML or the equivalent JSON both work. `globalID` must equal each array's global ID, shown in
    PowerStore Manager under **Settings > Properties** / cluster name details.)
 3. **Save**.
-4. *Workloads > DaemonSets*, project `powerstore` > `powerstore-node` > **Actions > Restart rollout**.
-   Wait until all node pods are Running. This registers the nodes on any newly added array, with
-   Co-located Both connectivity.
+4. Restart the driver node pods (**Procedure C**). This registers the nodes on any newly added array,
+   with Co-located Both connectivity.
 5. Check: *Home > Search > CSINode* > each node > **YAML** > `topologyKeys` lists **both** arrays
    (`...192.168.30.40-fc` and `...192.168.30.45-fc`) and `topology.kubernetes.io/zone`.
 
@@ -324,7 +382,7 @@ Result: every `csi-node-...` host on both arrays shows **Metro Connectivity - Co
 |---|---|
 | M4/M5 | Delete PVCs on `powerstore-metro`, then delete the StorageClass (and remove any default annotations) |
 | M3 | On both arrays set the `csi-node-...` hosts back to **Local Connectivity** (no metro volumes may be mapped) |
-| M2 | Edit Secret back to the backup from step 1.3, then **Restart rollout** of `powerstore-node` |
+| M2 | Edit Secret back to the backup from step 1.3, then restart the node pods (**Procedure C**) |
 | M1 | *Compute > Nodes > Edit labels* - remove `topology.kubernetes.io/zone` |
 
 Part 1 cannot be rolled back in the console (no in-place operator downgrade); see the Rollback section of
@@ -334,6 +392,9 @@ the CLI runbooks.
 
 - Every operator hop needed the `csm-upgrade/resync` annotation before the next InstallPlan appeared.
 - CSM 1.16.3 -> 1.18.0 worked in one edit. CSM 1.15 could not mount metro volumes; 1.16+ could.
+- Step 3 via the console (2026-12-13): the downloaded CR needed 15 `image:` lines, 5 `configVersion:` lines
+  and the `NGINX_PROXY_IMAGE` env removed plus `version: v1.16.3` added; after **Save** the driver came up
+  as csi-powerstore v2.16.0.
 - After switching the secret to `hostConnectivity`, existing hosts kept their connectivity; one host
   (hebe3222 on .45) had to be changed to **Co-located Both** in PowerStore Manager.
 - Final state: 57/57 metro sessions OK with witness engaged; metro test volume had 8 paths (4 per array).
