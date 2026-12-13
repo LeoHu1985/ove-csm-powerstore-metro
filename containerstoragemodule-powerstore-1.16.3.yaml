@@ -1,0 +1,188 @@
+apiVersion: storage.dell.com/v1
+kind: ContainerStorageModule
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"storage.dell.com/v1","kind":"ContainerStorageModule","metadata":{"annotations":{},"name":"powerstore","namespace":"powerstore"},"spec":{"driver":{"authSecret":"powerstore-config","common":{"envs":[{"name":"X_CSI_POWERSTORE_NODE_NAME_PREFIX","value":"csi-node"},{"name":"X_CSI_FC_PORTS_FILTER_FILE_PATH","value":"/etc/fc-ports-filter"},{"name":"KUBELET_CONFIG_DIR","value":"/var/lib/kubelet"},{"name":"CSI_LOG_LEVEL","value":"info"},{"name":"GOPOWERSTORE_DEBUG","value":"false"},{"name":"CERT_SECRET_COUNT","value":"1"},{"name":"X_CSI_POWERSTORE_SKIP_CERTIFICATE_VALIDATION","value":"true"},{"name":"X_CSI_POWERSTORE_API_TIMEOUT","value":"120s"},{"name":"X_CSI_PODMON_ARRAY_CONNECTIVITY_TIMEOUT","value":"10s"},{"name":"X_CSM_AUTH_ENABLED","value":"false"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-powerstore@sha256:0b4e3f64ec340bb16bda3719fb447c17ee09529cbcf1bb08354470aac10e93cc","imagePullPolicy":"IfNotPresent"},"configVersion":"v2.15.1","controller":{"envs":[{"name":"X_CSI_MULTI_NAS_FAILURE_THRESHOLD","value":"5"},{"name":"X_CSI_MULTI_NAS_COOLDOWN_PERIOD","value":"5m"},{"name":"X_CSI_NFS_ACLS","value":"0777"},{"name":"X_CSI_HEALTH_MONITOR_ENABLED","value":"false"},{"name":"X_CSI_POWERSTORE_EXTERNAL_ACCESS","value":null}],"nodeSelector":null,"tolerations":null},"csiDriverSpec":{"fSGroupPolicy":"ReadWriteOnceWithFSType","storageCapacity":true},"csiDriverType":"powerstore","dnsPolicy":"ClusterFirstWithHostNet","forceRemoveDriver":true,"node":{"envs":[{"name":"X_CSI_POWERSTORE_ENABLE_CHAP","value":"false"},{"name":"X_CSI_HEALTH_MONITOR_ENABLED","value":"false"},{"name":"X_CSI_POWERSTORE_MAX_VOLUMES_PER_NODE","value":"0"}],"nodeSelector":null,"tolerations":null},"replicas":2,"sideCars":[{"args":["--volume-name-prefix=csivol"],"image":"registry.k8s.io/sig-storage/csi-provisioner@sha256:bb057f866177d5f4139a1527e594499cbe0feeb67b63aaca8679dfdf0a6016f9","name":"provisioner"},{"image":"registry.k8s.io/sig-storage/csi-attacher@sha256:5aaefc24f315b182233c8b6146077f8c32e274d864cb03c632206e78bd0302da","name":"attacher"},{"image":"registry.k8s.io/sig-storage/csi-node-driver-registrar@sha256:5244abbe87e01b35adeb8bb13882a74785df0c0619f8325c9e950395c3f72a97","name":"registrar"},{"image":"registry.k8s.io/sig-storage/csi-resizer@sha256:5e7cbb63fd497fa913caa21fee1a69f727c220c6fa83c5f8bb0995e2ad73a474","name":"resizer"},{"image":"registry.k8s.io/sig-storage/csi-snapshotter@sha256:bc7be893ecc3ad524194aa6573b2f5c06cd469bdf21a500ab6c99c2ba1c4d64d","name":"snapshotter"},{"image":"registry.connect.redhat.com/dell-emc/dell-csm-metadata-retriever@sha256:6de94d91a17a401b5f2e5cdf7bb50cd053521deaf1e189340d21c4249e8c4bf1","name":"csi-metadata-retriever"},{"args":["--monitor-interval=60s"],"enabled":false,"image":"registry.k8s.io/sig-storage/csi-external-health-monitor-controller@sha256:ce054c6fade575e9d4dbd4c3d65b9c5d1b05160aacfb9cf8d8cac51d73f3ccea","name":"external-health-monitor"}]},"modules":[{"components":[{"envs":[{"name":"PROXY_HOST","value":"csm-authorization.com"},{"name":"SKIP_CERTIFICATE_VALIDATION","value":"true"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-authorization-sidecar@sha256:fadcba26fe3464925b7b8857d470204ba43a72e75edd32ffa83675c1db6530da","name":"karavi-authorization-proxy"}],"configVersion":"v2.3.0","enabled":false,"name":"authorization"},{"components":[{"args":["--labelvalue=csi-powerstore","--arrayConnectivityPollRate=60","--skipArrayConnectionValidation=false","--driverPodLabelValue=dell-storage","--ignoreVolumelessPods=false","--arrayConnectivityConnectionLossThreshold=3","--csisock=unix:/var/run/csi/csi.sock","--mode=controller","--driver-config-params=/powerstore-config-params/driver-config-params.yaml","--driverPath=csi-powerstore.dellemc.com"],"image":"registry.connect.redhat.com/dell-emc/dell-csm-podmon@sha256:68780493ea9718faa399babd40cf09e1ace43e6a63a878d37612fec377067ebe","imagePullPolicy":"IfNotPresent","name":"podmon-controller"},{"args":["--labelvalue=csi-powerstore","--arrayConnectivityPollRate=60","--leaderelection=false","--driverPodLabelValue=dell-storage","--ignoreVolumelessPods=false","--csisock=unix:/var/lib/kubelet/plugins/csi-powerstore.dellemc.com/csi_sock","--mode=node","--driver-config-params=/powerstore-config-params/driver-config-params.yaml","--driverPath=csi-powerstore.dellemc.com"],"envs":[{"name":"X_CSI_PODMON_API_PORT","value":"8083"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-podmon@sha256:68780493ea9718faa399babd40cf09e1ace43e6a63a878d37612fec377067ebe","imagePullPolicy":"IfNotPresent","name":"podmon-node"}],"configVersion":"v1.14.0","enabled":true,"name":"resiliency"},{"components":[{"envs":[{"name":"X_CSI_REPLICATION_PREFIX","value":"replication.storage.dell.com"},{"name":"X_CSI_REPLICATION_CONTEXT_PREFIX","value":"powerstore"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-replicator@sha256:b427913a72121a261161cf2f81bb991dfd383fa1703d20f1f1ff4fb5743eba16","name":"dell-csi-replicator"},{"envs":[{"name":"REPLICATION_CTRL_LOG_LEVEL","value":"debug"},{"name":"REPLICATION_CTRL_REPLICAS","value":"1"},{"name":"RETRY_INTERVAL_MIN","value":"1s"},{"name":"RETRY_INTERVAL_MAX","value":"5m"},{"name":"DISABLE_PVC_REMAP","value":"false"},{"name":"REPLICATION_ALLOW_PVC_CREATION_ON_TARGET","value":"false"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-replication-controller-manager@sha256:8cad45a81bd05be95170944850dd1b8b5fb7c8c5ee0397420d04cd2155ba52fa","name":"dell-replication-controller-manager"}],"configVersion":"v1.13.0","enabled":false,"name":"replication"},{"components":[{"certificate":"","enabled":false,"envs":[{"name":"NGINX_PROXY_IMAGE","value":"quay.io/nginx/nginx-unprivileged@sha256:f9dfa9c20b2b0b7c5cc830374f22f23dee3f750b6c5291ca7e0330b5c88e6403"}],"image":"ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector@sha256:6d260efde7406a1f7d731a5d9663cb6ce25fa634f3ef3ef4a69266aaae1680fd","name":"otel-collector","privateKey":""},{"enabled":false,"name":"cert-manager"},{"enabled":false,"envs":[{"name":"POWERSTORE_MAX_CONCURRENT_QUERIES","value":"10"},{"name":"POWERSTORE_VOLUME_METRICS_ENABLED","value":"true"},{"name":"POWERSTORE_VOLUME_IO_POLL_FREQUENCY","value":"10"},{"name":"POWERSTORE_SPACE_POLL_FREQUENCY","value":"300"},{"name":"POWERSTORE_ARRAY_POLL_FREQUENCY","value":"300"},{"name":"POWERSTORE_FILE_SYSTEM_POLL_FREQUENCY","value":"20"},{"name":"POWERSTORE_TOPOLOGY_METRICS_ENABLED","value":"true"},{"name":"POWERSTORE_TOPOLOGY_POLL_FREQUENCY","value":"30"},{"name":"POWERSTORE_LOG_LEVEL","value":"INFO"},{"name":"POWERSTORE_LOG_FORMAT","value":"TEXT"},{"name":"ZIPKIN_URI","value":""},{"name":"ZIPKIN_SERVICE_NAME","value":"metrics-powerstore"},{"name":"ZIPKIN_PROBABILITY","value":"0.0"},{"name":"COLLECTOR_ADDRESS","value":"otel-collector:55680"}],"image":"registry.connect.redhat.com/dell-emc/dell-csm-metrics-powerstore@sha256:4d288473ab69dff348842d0a04c9c57aa7b76cc18c394e98906d09bfd08e0b60","name":"metrics-powerstore"}],"configVersion":"v1.13.0","enabled":false,"name":"observability"}]}}
+
+      '
+    storage.dell.com/CSMOperatorConfigVersion: v2.15.1
+    storage.dell.com/CSMVersion: v1.16.3
+    storage.dell.com/PreviouslyAppliedConfiguration: '{"kind":"ContainerStorageModule","apiVersion":"storage.dell.com/v1","metadata":{"name":"powerstore","namespace":"powerstore","uid":"25d04c66-18f9-4226-b584-ae703b0ced2a","resourceVersion":"78945743","generation":3,"creationTimestamp":"2026-12-13T02:58:08Z","annotations":{"storage.dell.com/CSMOperatorConfigVersion":"v2.15.1","storage.dell.com/CSMVersion":"v1.16.3"},"finalizers":["finalizer.dell.emc.com"]},"spec":{"driver":{"csiDriverType":"powerstore","csiDriverSpec":{"fSGroupPolicy":"ReadWriteOnceWithFSType","storageCapacity":true},"configVersion":"v2.15.1","replicas":2,"dnsPolicy":"ClusterFirstWithHostNet","common":{"image":"registry.connect.redhat.com/dell-emc/dell-csm-powerstore@sha256:0b4e3f64ec340bb16bda3719fb447c17ee09529cbcf1bb08354470aac10e93cc","imagePullPolicy":"IfNotPresent","envs":[{"name":"X_CSI_POWERSTORE_NODE_NAME_PREFIX","value":"csi-node"},{"name":"X_CSI_FC_PORTS_FILTER_FILE_PATH","value":"/etc/fc-ports-filter"},{"name":"KUBELET_CONFIG_DIR","value":"/var/lib/kubelet"},{"name":"CSI_LOG_LEVEL","value":"info"},{"name":"GOPOWERSTORE_DEBUG","value":"false"},{"name":"CERT_SECRET_COUNT","value":"1"},{"name":"X_CSI_POWERSTORE_SKIP_CERTIFICATE_VALIDATION","value":"true"},{"name":"X_CSI_POWERSTORE_API_TIMEOUT","value":"120s"},{"name":"X_CSI_PODMON_ARRAY_CONNECTIVITY_TIMEOUT","value":"10s"},{"name":"X_CSM_AUTH_ENABLED","value":"false"}]},"controller":{"envs":[{"name":"X_CSI_MULTI_NAS_FAILURE_THRESHOLD","value":"5"},{"name":"X_CSI_MULTI_NAS_COOLDOWN_PERIOD","value":"5m"},{"name":"X_CSI_NFS_ACLS","value":"0777"},{"name":"X_CSI_HEALTH_MONITOR_ENABLED","value":"false"},{"name":"X_CSI_POWERSTORE_EXTERNAL_ACCESS"}]},"node":{"envs":[{"name":"X_CSI_POWERSTORE_ENABLE_CHAP","value":"false"},{"name":"X_CSI_HEALTH_MONITOR_ENABLED","value":"false"},{"name":"X_CSI_POWERSTORE_MAX_VOLUMES_PER_NODE","value":"0"},{"name":"X_CSM_AUTH_ENABLED","value":"false"}]},"sideCars":[{"name":"provisioner","image":"registry.k8s.io/sig-storage/csi-provisioner@sha256:bb057f866177d5f4139a1527e594499cbe0feeb67b63aaca8679dfdf0a6016f9","args":["--volume-name-prefix=csivol"]},{"name":"attacher","image":"registry.k8s.io/sig-storage/csi-attacher@sha256:5aaefc24f315b182233c8b6146077f8c32e274d864cb03c632206e78bd0302da"},{"name":"registrar","image":"registry.k8s.io/sig-storage/csi-node-driver-registrar@sha256:5244abbe87e01b35adeb8bb13882a74785df0c0619f8325c9e950395c3f72a97"},{"name":"resizer","image":"registry.k8s.io/sig-storage/csi-resizer@sha256:5e7cbb63fd497fa913caa21fee1a69f727c220c6fa83c5f8bb0995e2ad73a474"},{"name":"snapshotter","image":"registry.k8s.io/sig-storage/csi-snapshotter@sha256:bc7be893ecc3ad524194aa6573b2f5c06cd469bdf21a500ab6c99c2ba1c4d64d"},{"name":"csi-metadata-retriever","image":"registry.connect.redhat.com/dell-emc/dell-csm-metadata-retriever@sha256:6de94d91a17a401b5f2e5cdf7bb50cd053521deaf1e189340d21c4249e8c4bf1"},{"name":"external-health-monitor","enabled":false,"image":"registry.k8s.io/sig-storage/csi-external-health-monitor-controller@sha256:ce054c6fade575e9d4dbd4c3d65b9c5d1b05160aacfb9cf8d8cac51d73f3ccea","args":["--monitor-interval=60s"]}],"authSecret":"powerstore-config","forceRemoveDriver":true},"modules":[{"name":"authorization","enabled":false,"configVersion":"v2.3.0","components":[{"name":"karavi-authorization-proxy","image":"registry.connect.redhat.com/dell-emc/dell-csm-authorization-sidecar@sha256:fadcba26fe3464925b7b8857d470204ba43a72e75edd32ffa83675c1db6530da","envs":[{"name":"PROXY_HOST","value":"csm-authorization.com"},{"name":"SKIP_CERTIFICATE_VALIDATION","value":"true"}]}]},{"name":"resiliency","enabled":true,"configVersion":"v1.14.0","components":[{"name":"podmon-controller","image":"registry.connect.redhat.com/dell-emc/dell-csm-podmon@sha256:68780493ea9718faa399babd40cf09e1ace43e6a63a878d37612fec377067ebe","imagePullPolicy":"IfNotPresent","args":["--labelvalue=csi-powerstore","--arrayConnectivityPollRate=60","--skipArrayConnectionValidation=false","--driverPodLabelValue=dell-storage","--ignoreVolumelessPods=false","--arrayConnectivityConnectionLossThreshold=3","--csisock=unix:/var/run/csi/csi.sock","--mode=controller","--driver-config-params=/powerstore-config-params/driver-config-params.yaml","--driverPath=csi-powerstore.dellemc.com"]},{"name":"podmon-node","image":"registry.connect.redhat.com/dell-emc/dell-csm-podmon@sha256:68780493ea9718faa399babd40cf09e1ace43e6a63a878d37612fec377067ebe","imagePullPolicy":"IfNotPresent","args":["--labelvalue=csi-powerstore","--arrayConnectivityPollRate=60","--leaderelection=false","--driverPodLabelValue=dell-storage","--ignoreVolumelessPods=false","--csisock=unix:/var/lib/kubelet/plugins/csi-powerstore.dellemc.com/csi_sock","--mode=node","--driver-config-params=/powerstore-config-params/driver-config-params.yaml","--driverPath=csi-powerstore.dellemc.com"],"envs":[{"name":"X_CSI_PODMON_API_PORT","value":"8083"}]}]},{"name":"replication","enabled":false,"configVersion":"v1.13.0","components":[{"name":"dell-csi-replicator","image":"registry.connect.redhat.com/dell-emc/dell-csm-replicator@sha256:b427913a72121a261161cf2f81bb991dfd383fa1703d20f1f1ff4fb5743eba16","envs":[{"name":"X_CSI_REPLICATION_PREFIX","value":"replication.storage.dell.com"},{"name":"X_CSI_REPLICATION_CONTEXT_PREFIX","value":"powerstore"}]},{"name":"dell-replication-controller-manager","image":"registry.connect.redhat.com/dell-emc/dell-csm-replication-controller-manager@sha256:8cad45a81bd05be95170944850dd1b8b5fb7c8c5ee0397420d04cd2155ba52fa","envs":[{"name":"REPLICATION_CTRL_LOG_LEVEL","value":"debug"},{"name":"REPLICATION_CTRL_REPLICAS","value":"1"},{"name":"RETRY_INTERVAL_MIN","value":"1s"},{"name":"RETRY_INTERVAL_MAX","value":"5m"},{"name":"DISABLE_PVC_REMAP","value":"false"},{"name":"REPLICATION_ALLOW_PVC_CREATION_ON_TARGET","value":"false"}]}]},{"name":"observability","enabled":false,"configVersion":"v1.13.0","components":[{"name":"otel-collector","enabled":false,"image":"ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector@sha256:6d260efde7406a1f7d731a5d9663cb6ce25fa634f3ef3ef4a69266aaae1680fd","envs":[{"name":"NGINX_PROXY_IMAGE","value":"quay.io/nginx/nginx-unprivileged@sha256:f9dfa9c20b2b0b7c5cc830374f22f23dee3f750b6c5291ca7e0330b5c88e6403"}]},{"name":"cert-manager","enabled":false},{"name":"metrics-powerstore","enabled":false,"image":"registry.connect.redhat.com/dell-emc/dell-csm-metrics-powerstore@sha256:4d288473ab69dff348842d0a04c9c57aa7b76cc18c394e98906d09bfd08e0b60","envs":[{"name":"POWERSTORE_MAX_CONCURRENT_QUERIES","value":"10"},{"name":"POWERSTORE_VOLUME_METRICS_ENABLED","value":"true"},{"name":"POWERSTORE_VOLUME_IO_POLL_FREQUENCY","value":"10"},{"name":"POWERSTORE_SPACE_POLL_FREQUENCY","value":"300"},{"name":"POWERSTORE_ARRAY_POLL_FREQUENCY","value":"300"},{"name":"POWERSTORE_FILE_SYSTEM_POLL_FREQUENCY","value":"20"},{"name":"POWERSTORE_TOPOLOGY_METRICS_ENABLED","value":"true"},{"name":"POWERSTORE_TOPOLOGY_POLL_FREQUENCY","value":"30"},{"name":"POWERSTORE_LOG_LEVEL","value":"INFO"},{"name":"POWERSTORE_LOG_FORMAT","value":"TEXT"},{"name":"ZIPKIN_URI"},{"name":"ZIPKIN_SERVICE_NAME","value":"metrics-powerstore"},{"name":"ZIPKIN_PROBABILITY","value":"0.0"},{"name":"COLLECTOR_ADDRESS","value":"otel-collector:55680"}]}]}]},"status":{"controllerStatus":{},"nodeStatus":{}}}'
+  resourceVersion: '78946195'
+  name: powerstore
+  uid: 25d04c66-18f9-4226-b584-ae703b0ced2a
+  creationTimestamp: '2026-12-13T02:58:08Z'
+  generation: 3
+  namespace: powerstore
+  finalizers:
+  - finalizer.dell.emc.com
+spec:
+  version: v1.16.3
+  driver:
+    node:
+      envs:
+      - name: X_CSI_POWERSTORE_ENABLE_CHAP
+        value: 'false'
+      - name: X_CSI_HEALTH_MONITOR_ENABLED
+        value: 'false'
+      - name: X_CSI_POWERSTORE_MAX_VOLUMES_PER_NODE
+        value: '0'
+      - name: X_CSM_AUTH_ENABLED
+        value: 'false'
+    common:
+      envs:
+      - name: X_CSI_POWERSTORE_NODE_NAME_PREFIX
+        value: csi-node
+      - name: X_CSI_FC_PORTS_FILTER_FILE_PATH
+        value: /etc/fc-ports-filter
+      - name: KUBELET_CONFIG_DIR
+        value: /var/lib/kubelet
+      - name: CSI_LOG_LEVEL
+        value: info
+      - name: GOPOWERSTORE_DEBUG
+        value: 'false'
+      - name: CERT_SECRET_COUNT
+        value: '1'
+      - name: X_CSI_POWERSTORE_SKIP_CERTIFICATE_VALIDATION
+        value: 'true'
+      - name: X_CSI_POWERSTORE_API_TIMEOUT
+        value: 120s
+      - name: X_CSI_PODMON_ARRAY_CONNECTIVITY_TIMEOUT
+        value: 10s
+      - name: X_CSM_AUTH_ENABLED
+        value: 'false'
+      imagePullPolicy: IfNotPresent
+    sideCars:
+    - args:
+      - --volume-name-prefix=csivol
+      name: provisioner
+    - name: attacher
+    - name: registrar
+    - name: resizer
+    - name: snapshotter
+    - name: csi-metadata-retriever
+    - args:
+      - --monitor-interval=60s
+      enabled: false
+      name: external-health-monitor
+    forceRemoveDriver: true
+    authSecret: powerstore-config
+    csiDriverType: powerstore
+    replicas: 2
+    dnsPolicy: ClusterFirstWithHostNet
+    csiDriverSpec:
+      fSGroupPolicy: ReadWriteOnceWithFSType
+      storageCapacity: true
+    controller:
+      envs:
+      - name: X_CSI_MULTI_NAS_FAILURE_THRESHOLD
+        value: '5'
+      - name: X_CSI_MULTI_NAS_COOLDOWN_PERIOD
+        value: 5m
+      - name: X_CSI_NFS_ACLS
+        value: '0777'
+      - name: X_CSI_HEALTH_MONITOR_ENABLED
+        value: 'false'
+      - name: X_CSI_POWERSTORE_EXTERNAL_ACCESS
+  modules:
+  - components:
+    - envs:
+      - name: PROXY_HOST
+        value: csm-authorization.com
+      - name: SKIP_CERTIFICATE_VALIDATION
+        value: 'true'
+      name: karavi-authorization-proxy
+    enabled: false
+    name: authorization
+  - components:
+    - args:
+      - --labelvalue=csi-powerstore
+      - --arrayConnectivityPollRate=60
+      - --skipArrayConnectionValidation=false
+      - --driverPodLabelValue=dell-storage
+      - --ignoreVolumelessPods=false
+      - --arrayConnectivityConnectionLossThreshold=3
+      - --csisock=unix:/var/run/csi/csi.sock
+      - --mode=controller
+      - --driver-config-params=/powerstore-config-params/driver-config-params.yaml
+      - --driverPath=csi-powerstore.dellemc.com
+      imagePullPolicy: IfNotPresent
+      name: podmon-controller
+    - args:
+      - --labelvalue=csi-powerstore
+      - --arrayConnectivityPollRate=60
+      - --leaderelection=false
+      - --driverPodLabelValue=dell-storage
+      - --ignoreVolumelessPods=false
+      - --csisock=unix:/var/lib/kubelet/plugins/csi-powerstore.dellemc.com/csi_sock
+      - --mode=node
+      - --driver-config-params=/powerstore-config-params/driver-config-params.yaml
+      - --driverPath=csi-powerstore.dellemc.com
+      envs:
+      - name: X_CSI_PODMON_API_PORT
+        value: '8083'
+      imagePullPolicy: IfNotPresent
+      name: podmon-node
+    enabled: true
+    name: resiliency
+  - components:
+    - envs:
+      - name: X_CSI_REPLICATION_PREFIX
+        value: replication.storage.dell.com
+      - name: X_CSI_REPLICATION_CONTEXT_PREFIX
+        value: powerstore
+      name: dell-csi-replicator
+    - envs:
+      - name: REPLICATION_CTRL_LOG_LEVEL
+        value: debug
+      - name: REPLICATION_CTRL_REPLICAS
+        value: '1'
+      - name: RETRY_INTERVAL_MIN
+        value: 1s
+      - name: RETRY_INTERVAL_MAX
+        value: 5m
+      - name: DISABLE_PVC_REMAP
+        value: 'false'
+      - name: REPLICATION_ALLOW_PVC_CREATION_ON_TARGET
+        value: 'false'
+      name: dell-replication-controller-manager
+    enabled: false
+    name: replication
+  - components:
+    - enabled: false
+      envs: []
+      name: otel-collector
+    - enabled: false
+      name: cert-manager
+    - enabled: false
+      envs:
+      - name: POWERSTORE_MAX_CONCURRENT_QUERIES
+        value: '10'
+      - name: POWERSTORE_VOLUME_METRICS_ENABLED
+        value: 'true'
+      - name: POWERSTORE_VOLUME_IO_POLL_FREQUENCY
+        value: '10'
+      - name: POWERSTORE_SPACE_POLL_FREQUENCY
+        value: '300'
+      - name: POWERSTORE_ARRAY_POLL_FREQUENCY
+        value: '300'
+      - name: POWERSTORE_FILE_SYSTEM_POLL_FREQUENCY
+        value: '20'
+      - name: POWERSTORE_TOPOLOGY_METRICS_ENABLED
+        value: 'true'
+      - name: POWERSTORE_TOPOLOGY_POLL_FREQUENCY
+        value: '30'
+      - name: POWERSTORE_LOG_LEVEL
+        value: INFO
+      - name: POWERSTORE_LOG_FORMAT
+        value: TEXT
+      - name: ZIPKIN_URI
+      - name: ZIPKIN_SERVICE_NAME
+        value: metrics-powerstore
+      - name: ZIPKIN_PROBABILITY
+        value: '0.0'
+      - name: COLLECTOR_ADDRESS
+        value: otel-collector:55680
+      name: metrics-powerstore
+    enabled: false
+    name: observability
