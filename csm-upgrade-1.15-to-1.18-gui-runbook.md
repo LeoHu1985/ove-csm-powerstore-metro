@@ -102,8 +102,26 @@ Run **Procedure A** with *TARGET* = **1.11.3**.
 
 ## 3. CSM 1.15 -> 1.16.3
 
-1. **CSM instance** > **YAML** tab. Optional: **Download** first and prepare the edited version in a text
-   editor, then paste it back (select all, paste, **Save**).
+1. **CSM instance** > **YAML** tab. Two ways to make the change:
+   - **Edit in place** in the console editor (edits a-h below), or
+   - **Spec-only paste (recommended, tested 2026-12-14):** prepare only the new `spec:` block in a text
+     editor (e.g. `containerstoragemodule-powerstore-1.16.3-spec-only.yaml`: starts with `spec:` /
+     `version: v1.16.3`, no `image:`, `configVersion:` or `*_IMAGE` lines), then in the console:
+     1. Click **Reload** (loads the current `metadata.uid` and `metadata.resourceVersion`).
+     2. **Ctrl+F** `spec:`; select from `spec:` down to the line **before** `status:` and delete it.
+        Leave `apiVersion`, `kind`, `metadata` and `status` untouched.
+     3. Paste the prepared `spec:` block in its place (`spec:` in column 1, like `metadata:`).
+     4. **Save** immediately (the operator updates the object often; if a conflict appears, Reload and
+        repeat 2-4).
+
+   **Do not paste a whole previously downloaded CR.** Its `metadata.uid` / `resourceVersion` belong to the
+   object at download time and the console's Save is a full update:
+   - if the CR was re-created since (e.g. after a downgrade) the save fails with
+     *Precondition failed: UID in precondition: ..., UID in object meta: ...*;
+   - if `resourceVersion` is removed the save fails with
+     *Invalid value: 0x0: must be specified for an update* (field `metadata.resourceVersion`).
+   CLI alternative without these constraints: `oc apply -f <full-file>` with `uid`, `resourceVersion`,
+   `creationTimestamp`, `generation`, `managedFields` and `status` removed.
 
    Finding things in the YAML: there is no literal text `spec.driver` - it means the `driver:` key under
    `spec:`. Use **Ctrl+F** for `spec:`. In the console YAML (and its download), `spec:` comes after a long
@@ -191,9 +209,11 @@ Run **Procedure A** with *TARGET* = **1.11.3**.
 
 3. **Save**. Possible messages:
    - *env NGINX_PROXY_IMAGE is forbidden when spec.version is set* - edit **g** was missed.
-   - *the object has been modified* (conflict) - the CR changed since the YAML was loaded or downloaded:
-     click **Reload**, then paste/edit again. When pasting a prepared file, deleting its
-     `resourceVersion:` line avoids this.
+   - *the object has been modified* (conflict) - the CR changed since the YAML was loaded: click
+     **Reload**, then edit / paste the spec again.
+   - *Precondition failed: UID in precondition ...* - a whole old CR was pasted; use the spec-only paste.
+   - *Invalid value: 0x0: must be specified for an update* (`metadata.resourceVersion`) - metadata was
+     replaced without a resourceVersion; Reload and use the spec-only paste.
    - YAML parse error - fix the indentation (usually a `- image:` list item, see above) and save again.
 4. Wait: CSM instance status **Succeeded**; *Workloads > Pods* all Running.
 5. Verify the version: *Workloads > Pods* > a `powerstore-node-...` pod > **Details** > container

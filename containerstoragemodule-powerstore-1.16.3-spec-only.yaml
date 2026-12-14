@@ -1,0 +1,170 @@
+spec:
+  version: v1.16.3
+  driver:
+    node:
+      envs:
+      - name: X_CSI_POWERSTORE_ENABLE_CHAP
+        value: 'false'
+      - name: X_CSI_HEALTH_MONITOR_ENABLED
+        value: 'false'
+      - name: X_CSI_POWERSTORE_MAX_VOLUMES_PER_NODE
+        value: '0'
+      - name: X_CSM_AUTH_ENABLED
+        value: 'false'
+    common:
+      envs:
+      - name: X_CSI_POWERSTORE_NODE_NAME_PREFIX
+        value: csi-node
+      - name: X_CSI_FC_PORTS_FILTER_FILE_PATH
+        value: /etc/fc-ports-filter
+      - name: KUBELET_CONFIG_DIR
+        value: /var/lib/kubelet
+      - name: CSI_LOG_LEVEL
+        value: info
+      - name: GOPOWERSTORE_DEBUG
+        value: 'false'
+      - name: CERT_SECRET_COUNT
+        value: '1'
+      - name: X_CSI_POWERSTORE_SKIP_CERTIFICATE_VALIDATION
+        value: 'true'
+      - name: X_CSI_POWERSTORE_API_TIMEOUT
+        value: 120s
+      - name: X_CSI_PODMON_ARRAY_CONNECTIVITY_TIMEOUT
+        value: 10s
+      - name: X_CSM_AUTH_ENABLED
+        value: 'false'
+      imagePullPolicy: IfNotPresent
+    sideCars:
+    - args:
+      - --volume-name-prefix=csivol
+      name: provisioner
+    - name: attacher
+    - name: registrar
+    - name: resizer
+    - name: snapshotter
+    - name: csi-metadata-retriever
+    - args:
+      - --monitor-interval=60s
+      enabled: false
+      name: external-health-monitor
+    forceRemoveDriver: true
+    authSecret: powerstore-config
+    csiDriverType: powerstore
+    replicas: 2
+    dnsPolicy: ClusterFirstWithHostNet
+    csiDriverSpec:
+      fSGroupPolicy: ReadWriteOnceWithFSType
+      storageCapacity: true
+    controller:
+      envs:
+      - name: X_CSI_MULTI_NAS_FAILURE_THRESHOLD
+        value: '5'
+      - name: X_CSI_MULTI_NAS_COOLDOWN_PERIOD
+        value: 5m
+      - name: X_CSI_NFS_ACLS
+        value: '0777'
+      - name: X_CSI_HEALTH_MONITOR_ENABLED
+        value: 'false'
+      - name: X_CSI_POWERSTORE_EXTERNAL_ACCESS
+  modules:
+  - components:
+    - envs:
+      - name: PROXY_HOST
+        value: csm-authorization.com
+      - name: SKIP_CERTIFICATE_VALIDATION
+        value: 'true'
+      name: karavi-authorization-proxy
+    enabled: false
+    name: authorization
+  - components:
+    - args:
+      - --labelvalue=csi-powerstore
+      - --arrayConnectivityPollRate=60
+      - --skipArrayConnectionValidation=false
+      - --driverPodLabelValue=dell-storage
+      - --ignoreVolumelessPods=false
+      - --arrayConnectivityConnectionLossThreshold=3
+      - --csisock=unix:/var/run/csi/csi.sock
+      - --mode=controller
+      - --driver-config-params=/powerstore-config-params/driver-config-params.yaml
+      - --driverPath=csi-powerstore.dellemc.com
+      imagePullPolicy: IfNotPresent
+      name: podmon-controller
+    - args:
+      - --labelvalue=csi-powerstore
+      - --arrayConnectivityPollRate=60
+      - --leaderelection=false
+      - --driverPodLabelValue=dell-storage
+      - --ignoreVolumelessPods=false
+      - --csisock=unix:/var/lib/kubelet/plugins/csi-powerstore.dellemc.com/csi_sock
+      - --mode=node
+      - --driver-config-params=/powerstore-config-params/driver-config-params.yaml
+      - --driverPath=csi-powerstore.dellemc.com
+      envs:
+      - name: X_CSI_PODMON_API_PORT
+        value: '8083'
+      imagePullPolicy: IfNotPresent
+      name: podmon-node
+    enabled: true
+    name: resiliency
+  - components:
+    - envs:
+      - name: X_CSI_REPLICATION_PREFIX
+        value: replication.storage.dell.com
+      - name: X_CSI_REPLICATION_CONTEXT_PREFIX
+        value: powerstore
+      name: dell-csi-replicator
+    - envs:
+      - name: REPLICATION_CTRL_LOG_LEVEL
+        value: debug
+      - name: REPLICATION_CTRL_REPLICAS
+        value: '1'
+      - name: RETRY_INTERVAL_MIN
+        value: 1s
+      - name: RETRY_INTERVAL_MAX
+        value: 5m
+      - name: DISABLE_PVC_REMAP
+        value: 'false'
+      - name: REPLICATION_ALLOW_PVC_CREATION_ON_TARGET
+        value: 'false'
+      name: dell-replication-controller-manager
+    enabled: false
+    name: replication
+  - components:
+    - enabled: false
+      envs: []
+      name: otel-collector
+    - enabled: false
+      name: cert-manager
+    - enabled: false
+      envs:
+      - name: POWERSTORE_MAX_CONCURRENT_QUERIES
+        value: '10'
+      - name: POWERSTORE_VOLUME_METRICS_ENABLED
+        value: 'true'
+      - name: POWERSTORE_VOLUME_IO_POLL_FREQUENCY
+        value: '10'
+      - name: POWERSTORE_SPACE_POLL_FREQUENCY
+        value: '300'
+      - name: POWERSTORE_ARRAY_POLL_FREQUENCY
+        value: '300'
+      - name: POWERSTORE_FILE_SYSTEM_POLL_FREQUENCY
+        value: '20'
+      - name: POWERSTORE_TOPOLOGY_METRICS_ENABLED
+        value: 'true'
+      - name: POWERSTORE_TOPOLOGY_POLL_FREQUENCY
+        value: '30'
+      - name: POWERSTORE_LOG_LEVEL
+        value: INFO
+      - name: POWERSTORE_LOG_FORMAT
+        value: TEXT
+      - name: ZIPKIN_URI
+      - name: ZIPKIN_SERVICE_NAME
+        value: metrics-powerstore
+      - name: ZIPKIN_PROBABILITY
+        value: '0.0'
+      - name: COLLECTOR_ADDRESS
+        value: otel-collector:55680
+      name: metrics-powerstore
+    enabled: false
+    name: observability
