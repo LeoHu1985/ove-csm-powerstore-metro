@@ -1,161 +1,127 @@
-# Session Summary - 2026-12-10
+# Session Summary - 2026-11-23 to 2026-12-13
 
-## PowerStore Witness on OCP Node Local Storage
-
-### Task
-Create a VM using OCP node local storage (not PowerStore) and deploy PowerStore witness on it.
-
-### Implementation
-- **Storage:** Enabled OpenShift Virtualization's HostPathProvisioner using `/var/hpvolumes` on each node's boot NVMe (894Gi, ~735Gi free on hebe3222). Created StorageClass `hostpath-csi-local`.
-- **VM:** `ps-witness` in namespace `powerstore-witness`, CentOS Stream 9, 2 vCPU, 4 GiB RAM, 30 GiB disk, fixed to `hebe3222`. Static IP 192.168.30.60 on localnet network (br-ex).
-- **Witness:** Dell `dell-witness-service` 1.1.0-6, installed from Dell with SHA-256 verified. Java 17 and SQLite installed through lab proxy (192.168.30.8:8118). Port 443 open.
-- **Time sync:** Configured NTP to 192.168.30.9 (same as PowerStore arrays).
-- **Registration:** Registered on both PowerStore arrays (.40 and .45) using token from witness script. All 66 metro sessions (33 per array) show witness as **Engaged**.
-
-### Important Notes
-- **Not a supported design:** Witness should be in a third failure domain, not on the same cluster.
-- **Not on Dell's OS support list:** CentOS Stream 9 is not supported; RHEL, SLES and openSUSE are.
-- **Tied to one node:** VM cannot live-migrate and goes down when hebe3222 goes down.
-- **May block node maintenance:** Set `evictionStrategy: None` to avoid VMCannotBeEvicted alert. Draining hebe3222 will stop the VM.
-- **Manifests:** Saved in `C:\workfolder\witness\` and `~/witness` on RHEL jump host.
+Environment: OCP 4.20.33 compact cluster (hebe3221/22/23), OpenShift Virtualization, Dell CSM for PowerStore
+(certified operator, namespace `powerstore`), PowerStore .40 (`PSdc9f71d6d57f`) and .45 (`PSaed80fa320a2`),
+RHEL jump host HEBE3224 (192.168.30.24). Credentials: see `Login Info.txt` (not repeated here).
 
 ---
 
-## VMCannotBeEvicted Alert Fix
+## Current state (2026-12-13, end of session)
 
-### Issue
-Alert firing for `ps-witness` VM because it uses default `LiveMigrate` eviction strategy but cannot migrate on local storage.
-
-### Fix
-Set `evictionStrategy: None` on the VM and restarted it. Witness was offline for about 1 minute. Arrays re-engaged automatically.
-
-### Trade-off
-When hebe3222 is drained, the witness VM is shut down instead of blocking the drain. It restarts automatically when the node comes back.
-
----
-
-## Old VM Snapshot Cleanup
-
-### Issue
-5 PVs stuck in `Released` state with error: "unable to delete volume -- 1 snapshots based on this volume still exist."
-
-### Cause
-6 VM snapshots (from restores) still had array snapshots based on old volumes. These volumes were no longer in use.
-
-### Fix
-Deleted all 6 VM snapshots:
-- `cloud-bootcamp-demo-snapshot-20261026-114444`
-- `centos1-snapshot-20261015-221524`
-- `centos1-snapshot-20261016-024613`
-- `centos-test-metro-snapshot-20261003-220817`
-- `centos-test-metro-snapshot-20261004-224848`
-- `siemens-metro-demo-snapshot-20261022-033030`
-
-### Result
-- All 5 PVs deleted after CSI driver retry.
-- 343 GiB of metro capacity freed on each array (plus snapshot space).
-- Metro sessions reduced from 33 to 28 per array.
-- Running VMs unaffected (on restored disks).
+| Item | State |
+|---|---|
+| CSM operator | **v1.10.2**, subscription approval **Manual** (pending v1.11.3 InstallPlan - do not approve) |
+| CSM | **1.15** (`spec.driver.configVersion: v2.15.1`), resiliency v1.14.0 enabled, state Succeeded |
+| Driver secret | single array **.40** (`globalID`, FC, `isDefault`), no metro settings |
+| Array hosts | 3 `csi-node-*` hosts on .40, **Local_Only**, 4 FC sessions each; no csi-node hosts on .45 |
+| StorageClasses | `powerstore-sc-immediate` (default), `hostpath-csi-local`; **no** `powerstore-metro` |
+| Node topology | hebe3221 and hebe3223 publish `192.168.30.40-fc`; hebe3222 publishes none (provisioning and attach still work on all nodes) |
+| Node labels | `topology.kubernetes.io/zone=zone-ab` and `csi-powerstore.dellemc.com/192.168.30.40-fc` / `.45-fc` kept - existing PVs require them |
+| VMs | 7 running: 6 on PowerStore (`yellow-scallop-35`, `testvm1-centos-local`, `1.18-local`, `centos-siemens-clone-1`, `centosmetro`, `drtest-local`) + `ps-witness`; 11 volume attachments |
+| Array-side, not OCP | metro volumes `metro-demo` (mapped to HEBE3224) and `metroclone`; witness `ps-witness-ocp` registered on both arrays |
 
 ---
 
-## FIO Test - Run 1 (on /dev/vdc)
+## Your major inputs (chronological)
 
-### Setup
-- Uploaded `fio_cron.sh` to 12 VMs (`centosmetro-clone-01` through `-12`).
-- Scheduled fio test for 2026-12-07 12:00, 12 hours, on `/dev/vdc`.
-- 80% read, 20% write, 4k blocks, 4 jobs at queue depth 32.
-
-### Results
-- All 12 runs completed at 00:00 with `rc=0`.
-- **Total IOPS:** 239,311 (191,462 read, 47,849 write)
-- **Per-VM read IOPS range:** 12.3k to 22.2k
-- **Read latency:** 2.7-5 ms avg
-- **Write latency:** 12-22 ms avg
-- **Variation (CV):** 3.7-7.4%
-- **Occasional spikes:** up to 44 ms writes, 38 ms reads
-
----
-
-## 35G Disk Addition
-
-### Task
-Add 35G disk with `powerstore-sc-immediate` storage class to each VM from -02 to -12.
-
-### Implementation
-- Created 11 DataVolumes: `dv-centosmetro-clone-NN-disk-35g`
-- RWX, Block mode, blank disk, `powerstore-sc-immediate` SC
-- Hot-plugged to VMs using `virtctl addvolume --persist --bus=virtio`
-- All show as `Ready` on `/dev/vdd` (35G) in guests
-- Persisted in VM spec
-
-### Note
-`centosmetro-clone-01` already had a similar 35G disk added earlier.
+1. Check whether a VM can use OCP node local storage (not PowerStore) and host the PowerStore witness on it.
+   Choices: CentOS Stream 9, IP 192.168.30.60, node hebe3222, register on both arrays.
+2. `VMCannotBeEvicted` alert on the witness VM.
+3. "unable to delete volume - snapshots still exist" error, then "delete all 6" VM snapshots.
+4. `HPPSharingPoolPathWithOS` alert (explained, no change).
+5. fio testing: upload `fio_cron.sh` to centosmetro-clone-01..12 (VM login provided), schedule on all 12,
+   summarize results; add a 35G `powerstore-sc-immediate` disk to clones 02-12; retarget to `/dev/vdd`,
+   start 2026-12-08 12:00, logs in `/home/centos/local`; run, summarize run 2, compare both runs.
+6. Save session history to markdown.
+7. Downgrade #1 to operator 1.10 / CSM 1.15 (metro configured): steps, "proceed"; you deleted array hosts
+   yourself; asked about switching to non-uniform metro.
+8. Upgrade guidance CSM 1.15 -> 1.18: steps, in-place option B, runbook, "carry out the upgrade step by step".
+9. Runbooks: simplify; applicability to a clean non-metro environment; non-metro runbook; GUI steps; GUI
+   runbook; variant "no metro initially, add metro after upgrade".
+10. Metro cleanup: delete all metro VMs incl. disks/snapshots (option 1); then unused metro PVCs, Released PVs,
+    snapshots ("yes"); then remove metro StorageClass and metro settings.
+11. Downgrade #2 to operator 1.10 / CSM 1.15 (non-metro), then host re-registration fix (option 2).
+12. GUI upgrade performed by you: where is `spec.driver`; not visible in downloaded YAML -> ready-to-paste
+    1.16.3 YAML; "it works, driver on 2.16" -> runbook updated; no Restart rollout for DaemonSets -> runbook
+    updated; secret format check; hebe3222 only `.40-fc` -> pod restart + runbook note.
+13. Remove metro VMs/PVCs (none existed) -> delete metro StorageClass (option 1) -> "local connectivity to
+    array .40 only".
+14. Downgrade #3 to operator 1.10 / CSM 1.15, then "yes" to host re-registration fix.
+15. Session summaries.
 
 ---
 
-## FIO Test - Run 2 (on /dev/vdd)
+## Work done, by topic
 
-### Setup
-- Updated `fio_cron.sh`:
-  - Changed `DEVICE` from `/dev/vdc` to `/dev/vdd`
-  - Changed `START_TIME` to `2026-12-08 12:00`
-  - Changed `LOG_DIR` from `/home/centos/metro` to `/home/centos/local`
-- Uploaded to all 12 VMs and scheduled.
+### PowerStore witness on node local storage
+- HostPathProvisioner on `/var/hpvolumes` (boot NVMe), StorageClass `hostpath-csi-local`.
+- VM `powerstore-witness/ps-witness` (CentOS Stream 9, 2 vCPU, 4 GiB, 30 GiB), localnet NAD `mgmt-localnet`
+  on br-ex, static IP 192.168.30.60, NTP 192.168.30.9, firewall 443.
+- `dell-witness-service` 1.1.0-6 (SHA-256 verified), registered on both arrays as `ps-witness-ocp`.
+- `evictionStrategy: None` to clear `VMCannotBeEvicted`.
+- Caveats: not a third failure domain; CentOS not on Dell's support matrix; VM pinned to hebe3222.
 
-### Results
-- All 12 runs completed at 00:00 with `rc=0`.
-- **Total IOPS:** 255,072 (204,072 read, 51,000 write) - +6.6% vs run 1
-- **Per-VM read IOPS range:** 12.1k to 19.7k
-- **Read latency:** 5.1-8.5 ms avg (+59% vs run 1)
-- **Write latency:** 5.6-8.9 ms avg (-62% vs run 1)
-- **Variation (CV):** 5.5-9.1%
-- **Fewer spikes:** worst window ~13 ms vs 44 ms in run 1
-- **Two groups:** 8 VMs at ~19.2-19.7k read IOPS, 4 VMs (clone-04, -07, -09, -11) at ~12.1k
+### Snapshot / volume cleanup
+- Deleted 6 VM snapshots that blocked 5 Released metro PVs (343 GiB freed per array).
 
-### Comparison with Run 1
-- **Writes much faster, reads slower:** Latency gap closed from 1:4.5 to 1:1.1
-- **Better stability:** Fewer extreme latency spikes
-- **Different slow VMs:** clone-04 slow in both runs; clone-05, -06, -12 slow in run 1 but fast in run 2; clone-07, -09, -11 slow in run 2 but not in run 1
-- **Cause unknown:** Different disk (`/dev/vdd` vs `/dev/vdc`), possibly different node placement or storage class configuration
+### fio tests (12 VMs, 4 jobs x QD32, 4k 80/20 random, 12 h)
+- Run 1 (`/dev/vdc`): ~239k IOPS total; read 2.7-5 ms, write 12-22 ms; spikes up to 44 ms.
+- Run 2 (`/dev/vdd`, 35G `powerstore-sc-immediate`): ~255k IOPS (+6.6%); read 5.1-8.5 ms, write 5.6-8.9 ms;
+  worst window ~13 ms; 4 slower VMs (clone-04/07/09/11).
 
----
+### CSM downgrades and upgrade
+- **Downgrade #1** (metro): operator 1.14.0 -> 1.10.2, CSM 1.18 -> 1.15. Found v2.15.1 defects:
+  1. reused array hosts -> node publishes no topology -> new PVCs fail (`no available topology found`);
+  2. metro volumes cannot mount (remote leg staged with local array client: `fcTargets data must be in
+     publish context`). Non-uniform metro is not an option on 2.15.
+- **In-place upgrade** (CLI, executed 2026-12-11): operator 1.11.3 -> CSM 1.16.3 -> operator 1.12.2 -> 1.13.3
+  -> CSM 1.18.0 -> operator 1.14.0; secret back to `hostConnectivity`; hebe3222 on .45 fixed to Co-located
+  Both; 57/57 metro sessions OK, witness engaged, metro volume 8 paths.
+- **Downgrade #2** (non-metro): same procedure; hosts re-registered by stopping 5 VMs and deleting hosts.
+- **GUI upgrade** (by you, 2026-12-13): 1.15 -> 1.16.3 -> 1.18 via console; ready-to-paste
+  `containerstoragemodule-powerstore-1.16.3.yaml`; metro re-added (Part 2) then removed again.
+- **Downgrade #3** (single array .40): operator 1.14.0 -> 1.10.2, CSM 1.18 -> 1.15; 6 VMs stopped, .40
+  csi-node hosts deleted and re-registered, volume test passed on all nodes, VMs restarted (runStrategy
+  Always restored).
 
-## Files and Scripts
-
-### Created/Modified
-- `C:\workfolder\witness\01-hpp.yaml` - HostPathProvisioner and StorageClass
-- `C:\workfolder\witness\02-net.yaml` - NetworkAttachmentDefinition for localnet
-- `C:\workfolder\witness\03-vm.yaml` - Witness VM definition
-- `C:\workfolder\witness\dell-witness-service-1.1.0-6.noarch.rpm.signed` - Witness RPM
-- `C:\workfolder\fio_cron.sh` - FIO test scheduler script
-- `C:\workfolder\witness\analyze.py` - FIO log analysis script
-- Various helper scripts on RHEL jump host in `~/witness/`
-
-### Log Locations
-- Witness: `/home/centos/metro/` (not used)
-- FIO run 1: `/home/centos/metro/storage_perf_*.log`
-- FIO run 2: `/home/centos/local/storage_perf_*.log`
+### Metro removal
+- Deleted 25 metro VMs + 51 disks + 1 VM snapshot (option 1); then 12 unused metro PVCs, 2 Released PVs,
+  3 metro-backed `centosmetro` snapshots (kept today's non-metro snapshot `centosmetro-snapshot-20261211-213458`).
+- Deleted `powerstore-metro` StorageClass (twice - re-created during GUI Part 2), removed `hostConnectivity`
+  from the secret, then reduced the secret to array .40 only, set .40 hosts to Local_Only, deleted .45
+  csi-node hosts.
 
 ---
 
-## Credentials
+## Key findings
 
-### RHEL Jump Host
-- `sruser@192.168.30.24` / `Un1versal`
+- **Operator <-> CSM window:** each operator manages 3 CSM releases (1.10: 1.13-1.15, 1.11: 1.14-1.16,
+  1.12: 1.15-1.17, 1.13: 1.16-1.18, 1.14: 1.17-1.19). Order: operator 1.11.3 -> CSM 1.16.3 -> operator
+  1.12.2 -> 1.13.3 -> CSM 1.18.0 -> operator 1.14.0.
+- **OLM** needs a resync annotation on the subscription (`csm-upgrade/resync=<time>`) before each hop.
+- **CSM CR 1.15 -> 1.16:** add `spec.version: v1.16.3`; delete 15 `image:` and 5 `configVersion:` lines and any
+  `*_IMAGE` env (`NGINX_PROXY_IMAGE` is rejected with `spec.version`). Console YAML has `managedFields`;
+  `spec:` was at line 93 of the download.
+- **v2.15.1:** case-sensitive `globalID`; host-name bug (needs host delete + pod restart after every node pod
+  restart; hosts can only be deleted with no volumes mapped); metro mount bug. Fixed from v2.16.
+- **v2.16+:** existing hosts keep their connectivity (change in PowerStore Manager); a just-created host can
+  miss FC sessions at driver start - restart that node's pod once more.
+- **Console:** DaemonSets have no Restart rollout - delete the `powerstore-node` pods one at a time.
+- **Node labels** `topology.kubernetes.io/zone` and `...45-fc` must stay (existing PVs require them).
+- **Jump host sshd** blocks this PC temporarily ("Not allowed at this time") after many short SSH
+  connections - batch commands into one session.
 
-### OCP Cluster
-- `kubeadmin` / `wfINc-ym88F-N4nkW-cwqaI`
-- Console: https://console-openshift-console.apps.s-ps-ocp.hol.local
-- API: https://192.168.30.219:6443
+---
 
-### PowerStore Arrays
-- 192.168.30.40 - admin / Password123!
-- 192.168.30.45 - admin / Password123!
+## Files
 
-### VMs (centosmetro-clone-01 through -12)
-- `centos` / `<YOUR_PASSWORD>`
+In `C:\workfolder`:
+- `csm-upgrade-1.15-to-1.18-runbook.md` - metro, CLI, with execution log
+- `csm-upgrade-1.15-to-1.18-nonmetro-runbook.md` - generic non-metro, CLI (merge script, version guard)
+- `csm-upgrade-1.15-to-1.18-gui-runbook.md` - console: Part 1 upgrade (Procedures A/B/C), Part 2 add metro
+- `containerstoragemodule-powerstore-1.16.3.yaml` - ready-to-paste 1.16.3 CR
+- `witness\` - witness manifests (`01-hpp.yaml`, `02-net.yaml`, `03-vm.yaml`), RPM, helper scripts
+- `csm-downgrade-backup\` - backup from downgrade #1
 
-### Witness VM (ps-witness)
-- `cloud-user` / `Un1versal`
-- IP: 192.168.30.60
+On the jump host (`~`): `csm-downgrade/`, `csm-downgrade2/`, `csm-downgrade3/`, `csm-upgrade/`, `vm-delete/`
+(deleted VM definitions), `metro-remove/` (StorageClass and secret backups), `witness/`, `bin/virtctl`.
